@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "meuapp",
-    "slug": "meuapp",
+    "name": "Acha ai!",
+    "slug": "acha-ai",
     "version": "1.0.0",
     "android": {
       "package": "com.meuapp"
