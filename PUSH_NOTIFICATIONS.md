@@ -1,6 +1,6 @@
 # Notificações Push
 
-Os avisos de comentários, respostas, item encontrado e item recuperado são gravados na central do usuário no Firestore. O Firebase Functions envia esses avisos pelo Expo Push Service. Solicitações de item achado são enviadas aos dispositivos registrados por contas de servidor. Os recibos do Expo são verificados a cada 15 minutos e tokens inválidos são removidos.
+Os avisos de comentários, respostas, item encontrado e item recuperado são gravados na central do usuário no Firestore. O Firebase Functions envia esses avisos pelo Expo Push Service para os tokens registrados do destinatário. Quando um estudante toca em “Achei”, o dono recebe o aviso “Seu item foi achado” e a equipe recebe um push para analisar o relato. Quando um servidor toca no botão, somente o dono recebe o aviso, com o nome do servidor e o item; tocar nele abre os detalhes. A confirmação de chegada pela equipe e a recuperação do item geram mensagens diferentes, de acordo com a origem. Os recibos do Expo são verificados a cada 15 minutos e tokens inválidos são removidos.
 
 ## Implantar o backend
 
@@ -58,7 +58,7 @@ O Expo Go abre o app nativamente, mas não recebe push remoto no Android. No Exp
 Para abrir o app nativo no Expo Go, inicie o servidor e leia o QR code pelo leitor dentro do Expo Go:
 
 ```sh
-npm start -- --tunnel
+npm start
 ```
 
-O comando `npm start` seleciona Expo Go. Use `npm run start:dev-client` somente com o development build instalado. Não abra o QR code pelo navegador nem inicie com `--web`.
+Esse comando força o Expo Go e cria um túnel, sem depender de o celular e o computador estarem na mesma rede; o `app.json` limita as plataformas a Android e iOS. Para usar a rede local, rode `npx expo start --go --lan`. Use `npm run start:dev-client` somente com o development build instalado. Leia o QR code mais recente no leitor do Expo Go, não no navegador nem pela opção `--web`. Se houver um servidor Expo antigo em execução, encerre-o com `Ctrl+C` antes de iniciar outro.

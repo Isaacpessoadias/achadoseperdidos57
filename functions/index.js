@@ -122,7 +122,10 @@ exports.sendFoundRequestPush = onDocumentCreated({
     }
   }));
 
-  await sendPushToDevices({ docs: verifiedServerDevices.filter(Boolean) }, request, {
+  await sendPushToDevices({ docs: verifiedServerDevices.filter(Boolean) }, {
+    title: 'Novo relato de item achado',
+    body: 'Um usuário informou que encontrou um item perdido. Toque para analisar.',
+  }, {
     type: 'item_found_request',
     requestId: event.params.requestId,
     itemId: request.itemId || event.params.requestId,

@@ -3,6 +3,10 @@
     "name": "Acha ai!",
     "slug": "acha-ai",
     "version": "1.0.0",
+    "platforms": [
+      "android",
+      "ios"
+    ],
     "android": {
       "package": "com.meuapp"
     },

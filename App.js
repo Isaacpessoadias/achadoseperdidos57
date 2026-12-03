@@ -482,6 +482,8 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [status, setStatus] = useState({ type: '', text: '' });
+  const [appToast, setAppToast] = useState('');
+  const toastTimeoutRef = useRef(null);
   const [user, setUser] = useState(null);
   const [activeView, setActiveView] = useState('items');
   const [notifications, setNotifications] = useState([]);
@@ -545,6 +547,7 @@ export default function App() {
   const [itemImage, setItemImage] = useState(null);
   const [itemImageFile, setItemImageFile] = useState(null);
   const [itemType, setItemType] = useState(null);
+  const [missingItemFields, setMissingItemFields] = useState({});
   const [showScrollTop, setShowScrollTop] = useState(false);
   const scrollViewRef = useRef(null);
   const categoryOptions = useMemo(() => ['Todas', ...ITEM_CATEGORIES.map((option) => option.label)], []);
@@ -552,6 +555,11 @@ export default function App() {
   const hasDateFilter = filterDateMode === 'single'
     ? Boolean(filterDateStart)
     : Boolean(filterDateStart || filterDateEnd);
+  const hasActiveFilters = Boolean(searchQuery.trim())
+    || itemListFilter !== 'lost'
+    || oldItemFilter !== 'all'
+    || selectedCategory !== 'Todas'
+    || hasDateFilter;
   const activeNavigationView = ['profile', 'settings', 'myItems'].includes(activeView)
     ? 'profile'
     : activeView === 'notifications' ? 'notifications' : 'items';
@@ -594,8 +602,17 @@ export default function App() {
     return JSON.stringify([...authorIds].sort());
   }, [itemComments]);
 
+  useEffect(() => () => {
+    if (toastTimeoutRef.current) {
+      clearTimeout(toastTimeoutRef.current);
+    }
+  }, []);
+
   const navigateTo = useCallback((view) => {
     setActiveView(view);
+    if (view === 'items') {
+      setMissingItemFields({});
+    }
     setShowScrollTop(false);
     setShowFilters(false);
     setPendingFilters(null);
@@ -637,6 +654,19 @@ export default function App() {
     setFilterDateStart(pendingFilters.filterDateStart);
     setFilterDateEnd(pendingFilters.filterDateEnd);
     closeFilters();
+  };
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setItemListFilter('lost');
+    setOldItemFilter('all');
+    setSelectedCategory('Todas');
+    setFilterDateMode('single');
+    setFilterDateStart('');
+    setFilterDateEnd('');
+    setFilterDatePickerField(null);
+    setPendingFilters(null);
+    setShowFilters(false);
   };
 
 
@@ -789,6 +819,7 @@ export default function App() {
         await setDoc(doc(db, 'profiles', user.uid, 'devices', expoPushToken), {
           expoPushToken,
           platform: Platform.OS,
+          accountType: getAccountType(user.email),
           updatedAt: serverTimestamp(),
         }, { merge: true });
       } catch (error) {
@@ -805,7 +836,7 @@ export default function App() {
       isActive = false;
       responseSubscription.remove();
     };
-  }, [user?.uid, navigateTo]);
+  }, [user?.uid, user?.email, navigateTo]);
 
   useEffect(() => {
     if (!user?.uid) {
@@ -1211,12 +1242,25 @@ export default function App() {
     }
   };
 
+  const updateMissingItemField = (field, isMissing) => {
+    setMissingItemFields((currentFields) => (
+      Object.prototype.hasOwnProperty.call(currentFields, field)
+        ? { ...currentFields, [field]: isMissing }
+        : currentFields
+    ));
+  };
+
+  const clearMissingItemField = (field) => updateMissingItemField(field, false);
+
   const updateItemDate = (field, date) => {
     const value = toStoredDate(date);
+    const missingField = field === 'start' ? 'dateStart' : 'dateEnd';
+    clearMissingItemField(missingField);
     if (field === 'start') {
       setItemDateStart(value);
       if (itemDateEnd && value > itemDateEnd) {
         setItemDateEnd('');
+        updateMissingItemField('dateEnd', itemDateMode === 'period');
       }
       return;
     }
@@ -1231,6 +1275,7 @@ export default function App() {
 
   const renderDateField = (field, placeholder) => {
     const value = field === 'start' ? itemDateStart : itemDateEnd;
+    const isMissing = missingItemFields[field === 'start' ? 'dateStart' : 'dateEnd'];
     const dateConstraints = {
       min: field === 'end' ? itemDateStart || undefined : undefined,
       max: field === 'start' ? itemDateEnd || undefined : undefined,
@@ -1242,14 +1287,25 @@ export default function App() {
         value,
         ...dateConstraints,
         'aria-label': placeholder,
-        onChange: (event) => updateItemDate(field, fromStoredDate(event.target.value)),
+        onChange: (event) => {
+          if (event.target.value) {
+            updateItemDate(field, fromStoredDate(event.target.value));
+          } else {
+            if (field === 'start') {
+              setItemDateStart('');
+            } else {
+              setItemDateEnd('');
+            }
+            updateMissingItemField(field === 'start' ? 'dateStart' : 'dateEnd', true);
+          }
+        },
         style: {
           boxSizing: 'border-box',
           width: '100%',
           height: '50px',
           marginBottom: '14px',
           padding: '13px 14px',
-          border: '1px solid #E5E1EA',
+          border: isMissing ? '2px solid #DC2626' : '1px solid #E5E1EA',
           borderRadius: '12px',
           backgroundColor: theme.colors.surface,
           color: theme.colors.onSurface,
@@ -1260,7 +1316,7 @@ export default function App() {
 
     return (
       <TouchableOpacity
-        style={styles.input}
+        style={[styles.input, isMissing && styles.requiredFieldError]}
         onPress={() => openItemDatePicker(field)}
         accessibilityRole="button"
         accessibilityLabel={value ? `${placeholder}: ${formatStoredDate(value)}` : placeholder}
@@ -1352,18 +1408,22 @@ export default function App() {
     );
   };
 
+  const showAppToast = (message) => {
+    if (toastTimeoutRef.current) {
+      clearTimeout(toastTimeoutRef.current);
+    }
+    setAppToast(message);
+    toastTimeoutRef.current = setTimeout(() => {
+      setAppToast('');
+      toastTimeoutRef.current = null;
+    }, 3000);
+  };
+
   const handleAddItem = async () => {
-    if (!itemType) {
-      setStatus({ type: 'error', text: 'Selecione o tipo do item.' });
-      return;
-    }
-    if (getAccountType(user?.email) !== 'server' && itemType !== 'lost') {
+    const accountType = getAccountType(user?.email);
+    if (itemType && accountType !== 'server' && itemType !== 'lost') {
+      setMissingItemFields({});
       setStatus({ type: 'error', text: 'Estudantes só podem cadastrar itens perdidos.' });
-      return;
-    }
-    // Continue with existing validation and save logic
-    if (!itemName.trim() || !itemDescription.trim() || !itemLocation.trim() || !itemCategory.trim()) {
-      setStatus({ type: 'error', text: 'Preencha todos os campos.' });
       return;
     }
 
@@ -1371,11 +1431,27 @@ export default function App() {
     const eventDateEnd = itemDateMode === 'period' && itemDateEnd.trim()
       ? parseDateInput(itemDateEnd)
       : null;
-    if (!eventDateStart || (itemDateMode === 'period' && (!itemDateEnd.trim() || !eventDateEnd))) {
-      setStatus({ type: 'error', text: 'Selecione datas válidas.' });
+    const missingFields = {
+      type: !itemType,
+      name: !itemName.trim(),
+      description: !itemDescription.trim(),
+      location: !itemLocation.trim(),
+      dateStart: !eventDateStart,
+      dateEnd: itemDateMode === 'period' && (!itemDateEnd.trim() || !eventDateEnd),
+      category: !itemCategory.trim(),
+    };
+    setMissingItemFields(missingFields);
+    if (Object.values(missingFields).some(Boolean)) {
+      setStatus({
+        type: 'error',
+        text: missingFields.dateStart || missingFields.dateEnd
+          ? 'Selecione datas válidas.'
+          : 'Preencha todos os campos obrigatórios.',
+      });
       return;
     }
     if (eventDateEnd && eventDateEnd < eventDateStart) {
+      setMissingItemFields((currentFields) => ({ ...currentFields, dateEnd: true }));
       setStatus({ type: 'error', text: 'A data final não pode ser anterior à data inicial.' });
       return;
     }
@@ -1420,7 +1496,8 @@ export default function App() {
       const itemReference = await addDoc(collection(db, 'items'), itemData);
       setFoundItems((currentItems) => [{ id: itemReference.id, ...itemData }, ...currentItems]);
 
-      setStatus({ type: 'success', text: 'Item cadastrado com sucesso.' });
+      setStatus({ type: '', text: '' });
+      showAppToast(itemType === 'lost' ? 'Item perdido cadastrado' : 'Item achado cadastrado');
       setItemName('');
       setItemDescription('');
       setItemLocation('');
@@ -1432,6 +1509,7 @@ export default function App() {
       setShowCategoryOptions(false);
       setItemImage(null);
       setItemImageFile(null);
+      setMissingItemFields({});
       setItemListFilter(itemType);
       navigateTo('items');
     } catch (error) {
@@ -1505,7 +1583,19 @@ export default function App() {
       }
     }
 
-    const item = foundItems.find((foundItem) => foundItem.id === notification.itemId);
+    let item = foundItems.find((foundItem) => foundItem.id === notification.itemId);
+    if (!item && notification.itemId) {
+      try {
+        const itemSnapshot = await getDoc(doc(db, 'items', notification.itemId));
+        item = itemSnapshot.exists()
+          ? { id: itemSnapshot.id, ...itemSnapshot.data() }
+          : null;
+      } catch (error) {
+        setNotificationsError(getFirestoreError(error, 'abrir o item desta notificação'));
+        return;
+      }
+    }
+
     if (!item) {
       setNotificationsError('O item desta notificação não está mais disponível.');
       return;
@@ -1562,22 +1652,26 @@ export default function App() {
       const actorName = profileName || user.displayName || user.email || 'Um usuário';
       const itemName = selectedItem.name || 'seu item';
       const batch = writeBatch(db);
-      batch.set(requestReference, {
-        itemId: selectedItem.id,
-        recipientId: selectedItem.userId,
-        createdBy: user.uid,
-        type: 'item_found',
-        title: 'Seu item foi achado',
-        body: 'Seu item foi achado.',
-        status: 'pending',
-        createdAt: serverTimestamp(),
-      });
+      if (accountType !== 'server') {
+        batch.set(requestReference, {
+          itemId: selectedItem.id,
+          recipientId: selectedItem.userId,
+          createdBy: user.uid,
+          type: 'item_found',
+          title: 'Seu item foi achado',
+          body: 'Seu item foi achado.',
+          status: 'pending',
+          createdAt: serverTimestamp(),
+        });
+      }
       batch.set(notificationReference, {
-        type: 'item_found_request',
+        type: accountType === 'server' ? 'item_found_by_server' : 'item_found_request',
         itemId: selectedItem.id,
         itemName,
-        title: 'Relato de item encontrado',
-        body: 'Uma pessoa informou que encontrou seu item. A equipe ainda precisa confirmar.',
+        title: 'Seu item foi achado',
+        body: accountType === 'server'
+          ? `O servidor ${actorName} informou que encontrou este item.`
+          : 'Uma pessoa informou que encontrou seu item. A equipe ainda precisa confirmar.',
         actorId: user.uid,
         actorName,
         createdAt: serverTimestamp(),
@@ -1587,11 +1681,15 @@ export default function App() {
       setReportedFoundItemIds((currentIds) => new Set(currentIds).add(reportKey));
       setStatus({
         type: 'success',
-        text: 'Aviso enviado ao dono do item. A equipe de Achados e Perdidos também foi notificada.',
+        text: accountType === 'server'
+          ? 'O dono do item foi avisado.'
+          : 'Aviso enviado ao dono do item. A equipe de Achados e Perdidos também foi notificada.',
       });
     } catch (error) {
       const message = error?.code === 'permission-denied'
-        ? 'Não foi possível registrar. A solicitação pode já existir para este item ou as regras atuais podem bloquear a gravação.'
+        ? accountType === 'server'
+          ? 'O Firestore recusou o aviso. Publique as regras atualizadas de firestore.rules (incluindo item_found_by_server) e tente novamente.'
+          : 'Não foi possível registrar. A solicitação pode já existir para este item ou as regras atuais podem bloquear a gravação.'
         : getFirestoreError(error, 'registrar o aviso');
       setStatus({ type: 'error', text: message });
     } finally {
@@ -1950,6 +2048,16 @@ export default function App() {
                       ) : null}
                     </TouchableOpacity>
                   </View>
+                  {hasActiveFilters ? (
+                    <TouchableOpacity
+                      style={styles.clearFiltersButton}
+                      onPress={clearFilters}
+                      accessibilityRole="button"
+                      accessibilityLabel="Limpar todos os filtros"
+                    >
+                      <Text style={styles.clearFiltersButtonText}>Limpar filtros</Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
               )}
               <ScrollView
@@ -2226,7 +2334,11 @@ export default function App() {
                         >
                           {isSendingFoundNotice
                             ? <ActivityIndicator color="#fff" />
-                            : <Text style={styles.buttonText}>{reportedFoundItemIds.has(`${user.uid}:${selectedItem.id}`) ? 'Solicitação registrada' : 'Achei'}</Text>}
+                            : <Text style={styles.buttonText}>
+                              {reportedFoundItemIds.has(`${user.uid}:${selectedItem.id}`)
+                                ? (isServerUser ? 'Aviso enviado' : 'Solicitação registrada')
+                                : 'Achei'}
+                            </Text>}
                         </TouchableOpacity>
                       ) : null}
                       {selectedItem.type === 'found' && getAccountType(user.email) === 'server' && selectedItem.status !== 'recovered' ? (
@@ -2552,12 +2664,15 @@ export default function App() {
                     <TouchableOpacity style={styles.backButton} onPress={() => navigateTo('items')}><Text style={styles.backButtonText}>‹</Text></TouchableOpacity>
                     <Text style={styles.title}>Cadastrar item</Text>
                     {getAccountType(user.email) === 'server' ? (
-                      <View style={styles.authModeRow}>
+                      <View style={[styles.authModeRow, missingItemFields.type && styles.requiredChoiceError]}>
                         {['lost', 'found'].map((type) => (
                           <TouchableOpacity
                             key={type}
                             style={[styles.authModeButton, itemType === type && styles.authModeButtonActive]}
-                            onPress={() => setItemType(type)}
+                            onPress={() => {
+                              setItemType(type);
+                              setMissingItemFields({});
+                            }}
                             accessibilityRole="radio"
                             accessibilityState={{ selected: itemType === type }}
                           >
@@ -2568,9 +2683,33 @@ export default function App() {
                         ))}
                       </View>
                     ) : null}
-                    <TextInput style={styles.input} placeholder="Nome" value={itemName} onChangeText={setItemName} />
-                    <TextInput style={styles.input} placeholder="Descrição" value={itemDescription} onChangeText={setItemDescription} />
-                    <TextInput style={styles.input} placeholder="Localização" value={itemLocation} onChangeText={setItemLocation} />
+                    <TextInput
+                      style={[styles.input, missingItemFields.name && styles.requiredFieldError]}
+                      placeholder="Nome"
+                      value={itemName}
+                      onChangeText={(value) => {
+                        setItemName(value);
+                        updateMissingItemField('name', !value.trim());
+                      }}
+                    />
+                    <TextInput
+                      style={[styles.input, missingItemFields.description && styles.requiredFieldError]}
+                      placeholder="Descrição"
+                      value={itemDescription}
+                      onChangeText={(value) => {
+                        setItemDescription(value);
+                        updateMissingItemField('description', !value.trim());
+                      }}
+                    />
+                    <TextInput
+                      style={[styles.input, missingItemFields.location && styles.requiredFieldError]}
+                      placeholder="Localização"
+                      value={itemLocation}
+                      onChangeText={(value) => {
+                        setItemLocation(value);
+                        updateMissingItemField('location', !value.trim());
+                      }}
+                    />
                     <View style={styles.authModeRow}>
                       {[
                         { key: 'single', label: 'Uma data' },
@@ -2583,6 +2722,10 @@ export default function App() {
                             setItemDateMode(mode.key);
                             setDatePickerField(null);
                             if (mode.key === 'single') setItemDateEnd('');
+                            updateMissingItemField(
+                              'dateEnd',
+                              mode.key === 'period' && (!itemDateEnd.trim() || !parseDateInput(itemDateEnd)),
+                            );
                           }}
                         >
                           <Text style={[styles.authModeText, itemDateMode === mode.key && styles.authModeTextActive]}>{mode.label}</Text>
@@ -2634,10 +2777,27 @@ export default function App() {
                         )}
                       </>
                     ) : null}
-                    <TouchableOpacity style={styles.categoryPicker} onPress={() => setShowCategoryOptions((value) => !value)}><Text>{itemCategory || 'Selecionar categoria'}</Text></TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.categoryPicker, missingItemFields.category && styles.requiredFieldError]}
+                      onPress={() => setShowCategoryOptions((value) => !value)}
+                    >
+                      <Text>{itemCategory || 'Selecionar categoria'}</Text>
+                    </TouchableOpacity>
                     {showCategoryOptions ? (
                       <View style={styles.categoryOptions}>
-                        {ITEM_CATEGORIES.map((category) => <TouchableOpacity key={category.label} style={styles.categoryOption} onPress={() => { setItemCategory(category.label); setShowCategoryOptions(false); }}><Text>{category.symbol} {category.label}</Text></TouchableOpacity>)}
+                        {ITEM_CATEGORIES.map((category) => (
+                          <TouchableOpacity
+                            key={category.label}
+                            style={styles.categoryOption}
+                            onPress={() => {
+                              setItemCategory(category.label);
+                              setShowCategoryOptions(false);
+                              clearMissingItemField('category');
+                            }}
+                          >
+                            <Text>{category.symbol} {category.label}</Text>
+                          </TouchableOpacity>
+                        ))}
                       </View>
                     ) : null}
                     <ButtonPrimary onPress={handlePickItemImage} disabled={isUploading} style={styles.buttonPrimary}>Selecionar imagem</ButtonPrimary>
@@ -2654,6 +2814,11 @@ export default function App() {
                 )}
                 {status.text ? <Text style={[styles.message, status.type === 'error' ? styles.errorText : styles.successText]}>{status.text}</Text> : null}
               </ScrollView>
+              {appToast ? (
+                <View pointerEvents="none" style={styles.appToast}>
+                  <Text style={styles.appToastText}>{appToast}</Text>
+                </View>
+              ) : null}
               {(isItemListView || showScrollTop) && (
                 <View style={styles.floatingActions}>
                   {isItemListView ? (
@@ -2722,6 +2887,25 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.background,
   },
+  appToast: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    bottom: 88,
+    zIndex: 10,
+    elevation: theme.elevation.high,
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+    borderRadius: theme.shape.medium,
+    backgroundColor: '#16A34A',
+  },
+  appToastText: {
+    color: '#FFFFFF',
+    fontSize: theme.typography.labelMedium.fontSize,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
   screenScroll: {
     flex: 1,
   },
@@ -2768,6 +2952,20 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     marginBottom: 0,
+  },
+  clearFiltersButton: {
+    minHeight: 34,
+    alignSelf: 'flex-end',
+    justifyContent: 'center',
+    marginTop: 6,
+    paddingHorizontal: 10,
+    borderRadius: theme.shape.medium,
+    backgroundColor: '#ECE9F0',
+  },
+  clearFiltersButtonText: {
+    color: theme.colors.primary,
+    fontSize: theme.typography.labelMedium.fontSize,
+    fontWeight: '700',
   },
   safeArea: {
     flex: 1,
@@ -2820,6 +3018,10 @@ const styles = StyleSheet.create({
     borderRadius: theme.shape.large,
     padding: theme.spacing.xs,
     marginBottom: theme.spacing.md,
+  },
+  requiredChoiceError: {
+    borderWidth: 2,
+    borderColor: '#DC2626',
   },
   authModeButton: {
     flex: 1,
@@ -2956,6 +3158,10 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     fontSize: theme.typography.bodyLarge.fontSize,
     color: theme.colors.onSurface,
+  },
+  requiredFieldError: {
+    borderWidth: 2,
+    borderColor: '#DC2626',
   },
   authHint: {
     marginTop: -8,
