@@ -180,8 +180,11 @@ service cloud.firestore {
       );
 
       // DELETE ----------------------------------------------------------
-      // Only SERVER accounts may delete items.
-      allow delete: if request.auth != null && isServer();
+      // Servers may delete any item; students may delete their own postings.
+      allow delete: if request.auth != null && (
+        isServer()
+        || (isStudent() && resource.data.userId == request.auth.uid)
+      );
 
       // ----------------------------------------------------------------
       // Sub‑collection: recoveryDetails – only SERVER accounts may create the
@@ -206,7 +209,7 @@ service cloud.firestore {
 
       // ----------------------------------------------------------------
       // Sub‑collection: comments – any authenticated user can read and reply;
-      // only the comment author can create the comment.
+      // only the comment author can create and delete their comments.
       // ----------------------------------------------------------------
       match /comments/{commentId} {
         allow read: if request.auth != null;
@@ -230,7 +233,8 @@ service cloud.firestore {
           && request.resource.data.replies[request.resource.data.replies.size() - 1].authorPhotoUrl is string
           && request.resource.data.replies[request.resource.data.replies.size() - 1].text is string && request.resource.data.replies[request.resource.data.replies.size() - 1].text.size() > 0 && request.resource.data.replies[request.resource.data.replies.size() - 1].text.size() <= 1000
           && request.resource.data.replies[request.resource.data.replies.size() - 1].createdAt is string;
-        allow delete: if false;
+        allow delete: if request.auth != null
+          && (isServer() || resource.data.userId == request.auth.uid);
       }
     }
 

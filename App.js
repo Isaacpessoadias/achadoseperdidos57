@@ -343,6 +343,8 @@ const CommentItem = React.memo(function CommentItem({
   profileName,
   profileImage,
   commentProfileImages,
+  canDelete,
+  onDelete,
 }) {
   const [isReplying, setIsReplying] = useState(false);
   const [showReplies, setShowReplies] = useState(false);
@@ -412,14 +414,26 @@ const CommentItem = React.memo(function CommentItem({
         <View style={styles.commentContent}>
           <View style={styles.commentHeader}>
             <Text style={styles.commentAuthor}>{comment.authorName || 'Usuário'}</Text>
-            <TouchableOpacity
-              style={styles.replyButton}
-              onPress={() => setIsReplying((replying) => !replying)}
-              accessibilityRole="button"
-              accessibilityLabel={`Responder ao comentário de ${comment.authorName || 'usuário'}`}
-            >
-              <Text style={styles.replyButtonText}>Responder</Text>
-            </TouchableOpacity>
+            <View style={styles.commentActions}>
+              <TouchableOpacity
+                style={styles.replyButton}
+                onPress={() => setIsReplying((replying) => !replying)}
+                accessibilityRole="button"
+                accessibilityLabel={`Responder ao comentário de ${comment.authorName || 'usuário'}`}
+              >
+                <Text style={styles.replyButtonText}>Responder</Text>
+              </TouchableOpacity>
+              {canDelete ? (
+                <TouchableOpacity
+                  style={styles.deleteCommentButton}
+                  onPress={() => onDelete(comment.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Excluir comentário"
+                >
+                  <Text style={styles.deleteCommentButtonText}>Excluir</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
           </View>
           <Text style={styles.commentText}>{comment.text}</Text>
           {replies.length > 0 && (
@@ -515,6 +529,9 @@ export default function App() {
   const [foundItems, setFoundItems] = useState([]);
   const [selectedItem, setSelectedItem] = useState(null);
   const [itemComments, setItemComments] = useState([]);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeletingContent, setIsDeletingContent] = useState(false);
+  const [deleteContentError, setDeleteContentError] = useState('');
   const [commentProfileImages, setCommentProfileImages] = useState({});
   const [loadedCommentsForItemId, setLoadedCommentsForItemId] = useState(null);
   const [commentText, setCommentText] = useState('');
@@ -565,6 +582,8 @@ export default function App() {
     : activeView === 'notifications' ? 'notifications' : 'items';
   const unreadNotificationCount = notifications.filter((notification) => !notification.read).length;
   const isServerUser = getAccountType(user?.email) === 'server';
+  const canDeleteItem = (item) => isServerUser
+    || (getAccountType(user?.email) === 'student' && item?.userId === user?.uid);
   const serverFoundRequestCount = isServerUser ? serverFoundRequests.length : 0;
   const notificationBadgeCount = unreadNotificationCount + serverFoundRequestCount;
   const notificationSummary = [
@@ -1566,6 +1585,38 @@ export default function App() {
     }
   };
 
+  const handleDeleteContent = async () => {
+    if (!deleteTarget || !user?.uid || isDeletingContent) {
+      return;
+    }
+
+    setIsDeletingContent(true);
+    setDeleteContentError('');
+    try {
+      if (deleteTarget.kind === 'comment') {
+        await deleteDoc(doc(db, 'items', deleteTarget.itemId, 'comments', deleteTarget.commentId));
+        setDeleteTarget(null);
+        return;
+      }
+
+      await deleteDoc(doc(db, 'items', deleteTarget.itemId));
+
+      setFoundItems((items) => items.filter((item) => item.id !== deleteTarget.itemId));
+      setSelectedItem(null);
+      setItemComments([]);
+      setDeleteTarget(null);
+      navigateTo('items');
+      showAppToast('Publicação excluída');
+    } catch (error) {
+      setDeleteContentError(getFirestoreError(
+        error,
+        deleteTarget.kind === 'comment' ? 'excluir o comentário' : 'excluir a publicação',
+      ));
+    } finally {
+      setIsDeletingContent(false);
+    }
+  };
+
   const handleOpenNotification = async (notification) => {
     if (!notification.read) {
       try {
@@ -2326,6 +2377,18 @@ export default function App() {
                           </TouchableOpacity>
                         </View>
                       ) : null}
+                      {canDeleteItem(selectedItem) ? (
+                        <TouchableOpacity
+                          style={styles.contentDeleteButton}
+                          onPress={() => {
+                            setDeleteContentError('');
+                            setDeleteTarget({ kind: 'item', itemId: selectedItem.id });
+                          }}
+                          accessibilityRole="button"
+                        >
+                          <Text style={styles.contentDeleteButtonText}>Excluir publicação</Text>
+                        </TouchableOpacity>
+                      ) : null}
                       {selectedItem.type === 'lost' && selectedItem.status !== 'recovered' && selectedItem.userId !== user.uid ? (
                         <TouchableOpacity
                           style={[styles.foundButton, (isSendingFoundNotice || reportedFoundItemIds.has(`${user.uid}:${selectedItem.id}`)) && styles.buttonDisabled]}
@@ -2370,9 +2433,75 @@ export default function App() {
                           {isSubmittingComment ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Comentar</Text>}
                         </TouchableOpacity>
                         {!isLoadingComments && !itemComments.length && !commentsError ? <Text style={styles.emptyComments}>Ainda não há comentários. Comece a conversa.</Text> : null}
-                        {itemComments.map((comment) => <CommentItem key={comment.id} comment={comment} itemId={selectedItem.id} itemName={selectedItem.name} user={user} profileName={profileName} profileImage={profileImage} commentProfileImages={commentProfileImages} />)}
+                        {itemComments.map((comment) => (
+                          <CommentItem
+                            key={comment.id}
+                            comment={comment}
+                            itemId={selectedItem.id}
+                            itemName={selectedItem.name}
+                            user={user}
+                            profileName={profileName}
+                            profileImage={profileImage}
+                            commentProfileImages={commentProfileImages}
+                            canDelete={isServerUser || comment.userId === user.uid}
+                            onDelete={(commentId) => {
+                              setDeleteContentError('');
+                              setDeleteTarget({
+                                kind: 'comment',
+                                itemId: selectedItem.id,
+                                commentId,
+                              });
+                            }}
+                          />
+                        ))}
                       </View>
                     </View>
+                    <Modal
+                      visible={Boolean(deleteTarget)}
+                      transparent
+                      animationType="fade"
+                      onRequestClose={() => {
+                        if (!isDeletingContent) {
+                          setDeleteTarget(null);
+                          setDeleteContentError('');
+                        }
+                      }}
+                    >
+                      <View style={styles.deleteModalBackdrop}>
+                        <View style={styles.deleteModalPanel}>
+                          <Text style={styles.confirmTitle}>Confirmar exclusão</Text>
+                          <Text style={styles.confirmText}>
+                            {deleteTarget?.kind === 'comment'
+                              ? 'Deseja excluir este comentário?'
+                              : 'Deseja excluir esta publicação? Esta ação não pode ser desfeita.'}
+                          </Text>
+                          {deleteContentError ? <Text style={styles.errorText}>{deleteContentError}</Text> : null}
+                          <View style={styles.confirmActions}>
+                            <TouchableOpacity
+                              style={styles.cancelButton}
+                              onPress={() => {
+                                setDeleteTarget(null);
+                                setDeleteContentError('');
+                              }}
+                              disabled={isDeletingContent}
+                              accessibilityRole="button"
+                            >
+                              <Text style={styles.cancelButtonText}>Cancelar</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.confirmDeleteButton, isDeletingContent && styles.buttonDisabled]}
+                              onPress={handleDeleteContent}
+                              disabled={isDeletingContent}
+                              accessibilityRole="button"
+                            >
+                              {isDeletingContent
+                                ? <ActivityIndicator color="#fff" />
+                                : <Text style={styles.buttonText}>Excluir</Text>}
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      </View>
+                    </Modal>
                   </View>
                 )}
 
@@ -3250,6 +3379,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  contentDeleteButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: theme.spacing.md,
+    borderRadius: theme.shape.medium,
+    backgroundColor: '#b45349',
+  },
+  contentDeleteButtonText: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '700',
+  },
   accountActions: {
     flexDirection: 'row',
     gap: 10,
@@ -3543,10 +3685,25 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: theme.spacing.sm,
   },
+  commentActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
   replyButton: {
     minHeight: 32,
     justifyContent: 'center',
     paddingHorizontal: theme.spacing.sm,
+  },
+  deleteCommentButton: {
+    minHeight: 32,
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.sm,
+  },
+  deleteCommentButtonText: {
+    color: theme.colors.error,
+    fontSize: 12,
+    fontWeight: '700',
   },
   replyButtonText: {
     color: theme.colors.primary,
@@ -3958,6 +4115,21 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(20, 16, 25, 0.38)',
+  },
+  deleteModalBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: 24,
+    backgroundColor: 'rgba(20, 16, 25, 0.48)',
+  },
+  deleteModalPanel: {
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+    padding: 20,
+    borderRadius: theme.shape.large,
+    backgroundColor: theme.colors.surface,
+    elevation: theme.elevation.high,
   },
   filterModalDismissArea: {
     flex: 1,

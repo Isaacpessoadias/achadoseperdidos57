@@ -2,7 +2,7 @@ const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore } = require('firebase-admin/firestore');
 const { logger } = require('firebase-functions');
-const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentDeleted } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 
 initializeApp();
@@ -87,6 +87,28 @@ exports.sendUserNotificationPush = onDocumentCreated({
     notificationId: event.params.notificationId,
     itemId: notification.itemId || '',
   });
+});
+
+async function deleteItemSubcollection(itemReference, subcollectionName) {
+  const subcollection = itemReference.collection(subcollectionName);
+  let snapshot = await subcollection.limit(500).get();
+  while (!snapshot.empty) {
+    const batch = db.batch();
+    snapshot.docs.forEach((documentSnapshot) => batch.delete(documentSnapshot.ref));
+    await batch.commit();
+    snapshot = await subcollection.limit(500).get();
+  }
+}
+
+exports.deleteItemSubcollections = onDocumentDeleted({
+  document: 'items/{itemId}',
+  retry: true,
+}, async (event) => {
+  const itemReference = db.collection('items').doc(event.params.itemId);
+  await Promise.all([
+    deleteItemSubcollection(itemReference, 'comments'),
+    deleteItemSubcollection(itemReference, 'recoveryDetails'),
+  ]);
 });
 
 exports.sendFoundRequestPush = onDocumentCreated({
