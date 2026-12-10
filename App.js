@@ -2109,7 +2109,7 @@ export default function App() {
                       accessibilityRole="button"
                     >
                       <View style={styles.imageSourceOptionIcon}>
-                        <Text style={styles.imageSourceOptionIconText}>▧</Text>
+                        <Text style={styles.imageSourceOptionIconText}>🖼️</Text>
                       </View>
                       <View style={styles.imageSourceOptionCopy}>
                         <Text style={styles.imageSourceOptionTitle}>Escolher da galeria</Text>
