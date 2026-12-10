@@ -47,8 +47,9 @@ service cloud.firestore {
   // ------------------------------------------------------------
   function allowedStatusTransition() {
     return (
-      // lost → found (any authenticated user)
-      (resource.data.type == 'lost'
+      // lost → found (only SERVER accounts)
+      (isServer()
+        && resource.data.type == 'lost'
         && request.resource.data.type == 'found'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'type', 'foundAtDaeeAt', 'foundAtDaeeBy'
@@ -106,6 +107,7 @@ service cloud.firestore {
               && getAfter(/databases/$(database)/documents/items/$(request.resource.data.itemId)).data.type == 'found'
               && getAfter(/databases/$(database)/documents/items/$(request.resource.data.itemId)).data.foundAtDaeeBy == request.auth.uid)
             || (request.resource.data.type == 'item_found_request'
+              && isStudent()
               && request.resource.data.title == 'Seu item foi achado'
               && request.resource.data.body == 'Uma pessoa informou que encontrou seu item. A equipe ainda precisa confirmar.'
               && request.resource.data.itemName == get(/databases/$(database)/documents/items/$(request.resource.data.itemId)).data.get('name', 'seu item')
@@ -248,6 +250,7 @@ service cloud.firestore {
         || (request.auth != null && resource.data.createdBy == request.auth.uid);
       allow list: if isServer();
       allow create: if request.auth != null
+        && isStudent()
         && request.resource.data.keys().hasOnly([
           'itemId', 'recipientId', 'createdBy', 'type', 'title', 'body', 'status', 'createdAt'
         ])

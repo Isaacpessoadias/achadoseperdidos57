@@ -586,6 +586,7 @@ export default function App() {
   const canDeleteItem = (item) => isServerUser
     || (getAccountType(user?.email) === 'student' && item?.userId === user?.uid);
   const serverFoundRequestCount = isServerUser ? serverFoundRequests.length : 0;
+  const isStudentUser = getAccountType(user?.email) === 'student';
   const notificationBadgeCount = unreadNotificationCount + serverFoundRequestCount;
   const notificationSummary = [
     unreadNotificationCount
@@ -1700,10 +1701,9 @@ export default function App() {
   };
 
   const handleReportItemFound = async () => {
-    const accountType = getAccountType(user?.email);
     const reportKey = user?.uid && selectedItem?.id ? `${user.uid}:${selectedItem.id}` : '';
     if (!reportKey
-      || !['student', 'server'].includes(accountType)
+      || !isStudentUser
       || selectedItem.type !== 'lost'
       || selectedItem.status === 'recovered'
       || !selectedItem.userId
@@ -1723,26 +1723,22 @@ export default function App() {
       const actorName = profileName || user.displayName || user.email || 'Um usuário';
       const itemName = selectedItem.name || 'seu item';
       const batch = writeBatch(db);
-      if (accountType !== 'server') {
-        batch.set(requestReference, {
-          itemId: selectedItem.id,
-          recipientId: selectedItem.userId,
-          createdBy: user.uid,
-          type: 'item_found',
-          title: 'Seu item foi achado',
-          body: 'Seu item foi achado.',
-          status: 'pending',
-          createdAt: serverTimestamp(),
-        });
-      }
+      batch.set(requestReference, {
+        itemId: selectedItem.id,
+        recipientId: selectedItem.userId,
+        createdBy: user.uid,
+        type: 'item_found',
+        title: 'Seu item foi achado',
+        body: 'Seu item foi achado.',
+        status: 'pending',
+        createdAt: serverTimestamp(),
+      });
       batch.set(notificationReference, {
-        type: accountType === 'server' ? 'item_found_by_server' : 'item_found_request',
+        type: 'item_found_request',
         itemId: selectedItem.id,
         itemName,
         title: 'Seu item foi achado',
-        body: accountType === 'server'
-          ? `O servidor ${actorName} informou que encontrou este item.`
-          : 'Uma pessoa informou que encontrou seu item. A equipe ainda precisa confirmar.',
+        body: 'Uma pessoa informou que encontrou seu item. A equipe ainda precisa confirmar.',
         actorId: user.uid,
         actorName,
         createdAt: serverTimestamp(),
@@ -1752,15 +1748,11 @@ export default function App() {
       setReportedFoundItemIds((currentIds) => new Set(currentIds).add(reportKey));
       setStatus({
         type: 'success',
-        text: accountType === 'server'
-          ? 'O dono do item foi avisado.'
-          : 'Aviso enviado ao dono do item. A equipe de Achados e Perdidos também foi notificada.',
+        text: 'Aviso enviado ao dono do item. A equipe de Achados e Perdidos também foi notificada.',
       });
     } catch (error) {
       const message = error?.code === 'permission-denied'
-        ? accountType === 'server'
-          ? 'O Firestore recusou o aviso. Publique as regras atualizadas de firestore.rules (incluindo item_found_by_server) e tente novamente.'
-          : 'Não foi possível registrar. A solicitação pode já existir para este item ou as regras atuais podem bloquear a gravação.'
+        ? 'Não foi possível registrar. A solicitação pode já existir para este item ou as regras atuais podem bloquear a gravação.'
         : getFirestoreError(error, 'registrar o aviso');
       setStatus({ type: 'error', text: message });
     } finally {
@@ -2470,7 +2462,7 @@ export default function App() {
                           <Text style={styles.contentDeleteButtonText}>Excluir publicação</Text>
                         </TouchableOpacity>
                       ) : null}
-                      {selectedItem.type === 'lost' && selectedItem.status !== 'recovered' && selectedItem.userId !== user.uid ? (
+                      {selectedItem.type === 'lost' && isStudentUser && selectedItem.status !== 'recovered' && selectedItem.userId !== user.uid ? (
                         <TouchableOpacity
                           style={[styles.foundButton, (isSendingFoundNotice || reportedFoundItemIds.has(`${user.uid}:${selectedItem.id}`)) && styles.buttonDisabled]}
                           onPress={handleReportItemFound}
@@ -2480,7 +2472,7 @@ export default function App() {
                             ? <ActivityIndicator color="#fff" />
                             : <Text style={styles.buttonText}>
                               {reportedFoundItemIds.has(`${user.uid}:${selectedItem.id}`)
-                                ? (isServerUser ? 'Aviso enviado' : 'Solicitação registrada')
+                                ? 'Solicitação registrada'
                                 : 'Achei'}
                             </Text>}
                         </TouchableOpacity>
