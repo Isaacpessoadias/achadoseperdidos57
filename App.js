@@ -507,6 +507,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Todas');
   const [showFilters, setShowFilters] = useState(false);
+  const [showImageSourceModal, setShowImageSourceModal] = useState(false);
   const [pendingFilters, setPendingFilters] = useState(null);
   const [filterDateMode, setFilterDateMode] = useState('single');
   const [filterDateStart, setFilterDateStart] = useState('');
@@ -1229,25 +1230,41 @@ export default function App() {
     }
   };
 
-  const handlePickItemImage = async () => {
+  const handlePickItemImage = () => {
     if (isUploading) {
       return;
     }
 
-    try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    setShowImageSourceModal(true);
+  };
 
-      if (!permission.granted) {
-        setStatus({ type: 'error', text: 'Permita o acesso às fotos para selecionar uma imagem.' });
-        return;
+  const handleSelectItemImageSource = async (source) => {
+    setShowImageSourceModal(false);
+
+    try {
+      if (source === 'camera') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          setStatus({ type: 'error', text: 'Permita o acesso à câmera para tirar uma foto.' });
+          return;
+        }
+      } else {
+        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) {
+          setStatus({ type: 'error', text: 'Permita o acesso às fotos para selecionar uma imagem.' });
+          return;
+        }
       }
 
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const options = {
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
-      });
+      };
+      const result = source === 'camera'
+        ? await ImagePicker.launchCameraAsync(options)
+        : await ImagePicker.launchImageLibraryAsync(options);
 
       const asset = result.assets?.[0];
       if (!result.canceled && asset?.uri) {
@@ -1257,7 +1274,10 @@ export default function App() {
       }
     } catch (error) {
       console.error('[UPLOAD ERROR]', error);
-      setStatus({ type: 'error', text: 'Erro ao escolher imagem.' });
+      setStatus({
+        type: 'error',
+        text: source === 'camera' ? 'Erro ao tirar foto.' : 'Erro ao escolher imagem.',
+      });
     }
   };
 
@@ -2046,6 +2066,67 @@ export default function App() {
           <StatusBar style="dark" />
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
             <View style={styles.appShell}>
+              <Modal
+                visible={showImageSourceModal}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowImageSourceModal(false)}
+              >
+                <View style={styles.imageSourceModalBackdrop}>
+                  <TouchableOpacity
+                    style={StyleSheet.absoluteFillObject}
+                    activeOpacity={1}
+                    onPress={() => setShowImageSourceModal(false)}
+                    accessibilityLabel="Fechar seleção de imagem"
+                  />
+                  <View style={styles.imageSourceModalPanel}>
+                    <View style={styles.imageSourceModalHeader}>
+                      <View style={styles.imageSourceModalMark}>
+                        <Text style={styles.imageSourceModalMarkText}>+</Text>
+                      </View>
+                      <View style={styles.imageSourceModalHeading}>
+                        <Text style={styles.imageSourceModalTitle}>Adicionar imagem</Text>
+                        <Text style={styles.imageSourceModalSubtitle}>Escolha de onde vem sua imagem</Text>
+                      </View>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.imageSourceOption}
+                      onPress={() => handleSelectItemImageSource('camera')}
+                      accessibilityRole="button"
+                    >
+                      <View style={styles.imageSourceOptionIcon}>
+                        <Text style={styles.imageSourceOptionIconText}>📷</Text>
+                      </View>
+                      <View style={styles.imageSourceOptionCopy}>
+                        <Text style={styles.imageSourceOptionTitle}>Tirar foto</Text>
+                        <Text style={styles.imageSourceOptionDescription}>Use a câmera do celular</Text>
+                      </View>
+                      <Text style={styles.imageSourceOptionArrow}>›</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.imageSourceOption}
+                      onPress={() => handleSelectItemImageSource('library')}
+                      accessibilityRole="button"
+                    >
+                      <View style={styles.imageSourceOptionIcon}>
+                        <Text style={styles.imageSourceOptionIconText}>▧</Text>
+                      </View>
+                      <View style={styles.imageSourceOptionCopy}>
+                        <Text style={styles.imageSourceOptionTitle}>Escolher da galeria</Text>
+                        <Text style={styles.imageSourceOptionDescription}>Selecione uma foto salva</Text>
+                      </View>
+                      <Text style={styles.imageSourceOptionArrow}>›</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.imageSourceCancel}
+                      onPress={() => setShowImageSourceModal(false)}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.imageSourceCancelText}>Cancelar</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </Modal>
               {activeView === 'items' && (
                 <View style={styles.stickyHeader}>
                   <View style={styles.stickyHeaderTop}>
@@ -4130,6 +4211,110 @@ const styles = StyleSheet.create({
     borderRadius: theme.shape.large,
     backgroundColor: theme.colors.surface,
     elevation: theme.elevation.high,
+  },
+  imageSourceModalBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: 24,
+    backgroundColor: 'rgba(20, 16, 25, 0.48)',
+  },
+  imageSourceModalPanel: {
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
+    padding: 20,
+    borderRadius: theme.shape.large,
+    backgroundColor: theme.colors.surface,
+    elevation: theme.elevation.high,
+  },
+  imageSourceModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  imageSourceModalMark: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+    borderRadius: 24,
+    backgroundColor: theme.colors.surfaceVariant,
+  },
+  imageSourceModalMarkText: {
+    color: theme.colors.primary,
+    fontSize: 30,
+    fontWeight: '500',
+    lineHeight: 34,
+  },
+  imageSourceModalHeading: {
+    flex: 1,
+  },
+  imageSourceModalTitle: {
+    color: theme.colors.onSurface,
+    fontSize: theme.typography.titleLarge.fontSize,
+    fontWeight: '700',
+  },
+  imageSourceModalSubtitle: {
+    marginTop: 2,
+    color: theme.colors.secondaryText,
+    fontSize: theme.typography.labelMedium.fontSize,
+  },
+  imageSourceOption: {
+    minHeight: 72,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: theme.colors.outline,
+    borderRadius: theme.shape.large,
+    backgroundColor: theme.colors.surfaceVariant,
+  },
+  imageSourceOptionIcon: {
+    width: 42,
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+    borderRadius: 21,
+    backgroundColor: theme.colors.surface,
+  },
+  imageSourceOptionIconText: {
+    color: theme.colors.primary,
+    fontSize: 20,
+  },
+  imageSourceOptionCopy: {
+    flex: 1,
+  },
+  imageSourceOptionTitle: {
+    color: theme.colors.primary,
+    fontSize: theme.typography.bodyLarge.fontSize,
+    fontWeight: '700',
+  },
+  imageSourceOptionDescription: {
+    marginTop: 2,
+    color: theme.colors.secondaryText,
+    fontSize: 12,
+  },
+  imageSourceOptionArrow: {
+    marginLeft: 8,
+    color: theme.colors.primary,
+    fontSize: 26,
+    fontWeight: '400',
+  },
+  imageSourceCancel: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+    borderRadius: theme.shape.large,
+  },
+  imageSourceCancelText: {
+    color: theme.colors.secondaryText,
+    fontSize: theme.typography.labelMedium.fontSize,
+    fontWeight: '700',
   },
   filterModalDismissArea: {
     flex: 1,

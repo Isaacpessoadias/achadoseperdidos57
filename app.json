@@ -16,6 +16,13 @@
     "plugins": [
       "expo-status-bar",
       [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Permita que o Acha ai! acesse sua câmera para tirar fotos de itens.",
+          "photosPermission": "Permita que o Acha ai! acesse suas fotos para selecionar imagens de itens."
+        }
+      ],
+      [
         "expo-notifications",
         {
           "defaultChannel": "default",

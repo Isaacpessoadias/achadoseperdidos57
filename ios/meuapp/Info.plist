@@ -28,6 +28,10 @@
 	<true/>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Permita que o Acha ai! acesse sua câmera para tirar fotos de itens.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Permita que o Acha ai! acesse suas fotos para selecionar imagens de itens.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
